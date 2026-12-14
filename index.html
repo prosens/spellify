@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spellify — Grade 5 Spelling Bee Trainer</title>
+  <meta name="description" content="Interactive Grade 5 Spelling Bee practice app featuring Scripps & VCA word lists, pronunciation audio, instant letter-by-letter feedback, mistake tracking, and optional Gemini AI hints.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Cpath d='M32 14l15 8.6v17.2L32 48.4 17 39.8V22.6L32 14z' fill='none' stroke='%23fbbf24' stroke-width='4' stroke-linejoin='round'/%3E%3Ctext x='32' y='38' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='22' fill='%23ffffff'%3ES%3C/text%3E%3C/svg%3E">
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- Bootstrap 5.3 & Bootstrap Icons (CDN — Bootstrap Studio compatible) -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" crossorigin="anonymous">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" crossorigin="anonymous">
+
+  <!-- Custom Styles -->
+  <link rel="stylesheet" href="assets/css/styles.css">
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <nav class="sp-navbar py-2">
+    <div class="container d-flex align-items-center justify-content-between gap-2">
+      <a class="sp-brand" href="#top">
+        <span class="sp-brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5L20 7.1V16.3L12 20.9L4 16.3V7.1L12 2.5Z" stroke="#FBBF24" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M9.5 14.5C10.1 15.3 11 15.7 12.1 15.7C13.7 15.7 14.7 14.9 14.7 13.7C14.7 12.6 13.9 12.1 12.3 11.7L11.5 11.5C10.2 11.2 9.6 10.7 9.6 9.8C9.6 8.7 10.6 8 12 8C13.1 8 13.9 8.4 14.5 9.1" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span>Spellify</span>
+        <span class="sp-grade-pill d-none d-sm-inline-block">Grade 5 Bee</span>
+      </a>
+
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="sp-nav-btn" id="openScoresBtn" title="View Scores, History & Mistakes">
+          <i class="bi bi-bar-chart-line-fill text-primary"></i>
+          <span class="d-none d-md-inline">Scores &amp; Mistakes</span>
+          <span class="sp-badge-count d-none" id="mistakesNavBadge">0</span>
+        </button>
+
+        <button type="button" class="sp-nav-btn" id="openSettingsBtn" title="Voice & Gemini AI Settings">
+          <i class="bi bi-sliders"></i>
+          <span class="d-none d-md-inline">Settings</span>
+          <span class="sp-ai-dot d-none" id="geminiActiveDot" title="Gemini AI Connected"></span>
+        </button>
+
+        <button type="button" class="sp-nav-btn sp-nav-btn--icon" id="themeToggleBtn" aria-label="Toggle dark mode" title="Toggle Dark / Light Theme">
+          <i class="bi bi-moon-stars-fill" id="themeIcon"></i>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main Workspace -->
+  <main class="py-4 py-md-5">
+    <div class="container" style="max-width: 880px;">
+
+      <!-- Word List Switcher -->
+      <div class="text-center mb-4">
+        <div class="sp-list-switcher" role="tablist" aria-label="Choose a spelling word list">
+          <button type="button" class="sp-list-tab active" data-list-id="all" role="tab" aria-selected="true">
+            <i class="bi bi-collection-fill"></i>
+            <span>All Grade 5</span>
+            <span class="sp-tab-count" id="countAll">0</span>
+          </button>
+          <button type="button" class="sp-list-tab" data-list-id="scripps" role="tab" aria-selected="false">
+            <i class="bi bi-award-fill"></i>
+            <span>Scripps Two Bee</span>
+            <span class="sp-tab-count" id="countScripps">0</span>
+          </button>
+          <button type="button" class="sp-list-tab" data-list-id="vca" role="tab" aria-selected="false">
+            <i class="bi bi-journal-bookmark-fill"></i>
+            <span>VCA Grade 5</span>
+            <span class="sp-tab-count" id="countVca">0</span>
+          </button>
+          <button type="button" class="sp-list-tab" data-list-id="mistakes" id="mistakesListTab" role="tab" aria-selected="false" disabled>
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <span>Missed Words</span>
+            <span class="sp-tab-count" id="countMistakesTab">0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Stat Strip -->
+      <div class="row g-2 g-md-3 mb-4">
+        <div class="col-6 col-md-3">
+          <div class="sp-stat-card">
+            <div class="sp-stat-icon sp-stat-icon--success"><i class="bi bi-check-circle-fill"></i></div>
+            <div>
+              <div class="sp-stat-label">Score</div>
+              <div class="sp-stat-value" id="statScore">0 / 0</div>
+              <div class="small text-muted" id="statAccuracy">No attempts yet</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="sp-stat-card">
+            <div class="sp-stat-icon sp-stat-icon--gold"><i class="bi bi-fire"></i></div>
+            <div>
+              <div class="sp-stat-label">Streak</div>
+              <div class="sp-stat-value" id="statStreak">0</div>
+              <div class="small text-muted">Best: <span id="statBestStreak">0</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <div class="sp-stat-card">
+            <div class="sp-stat-icon sp-stat-icon--primary"><i class="bi bi-stack"></i></div>
+            <div>
+              <div class="sp-stat-label">Remaining</div>
+              <div class="sp-stat-value" id="statRemaining">0</div>
+              <div class="small text-muted text-truncate" style="max-width: 115px;" id="statListName">All Lists</div>
+            </div>
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <button type="button" class="sp-stat-card w-100 text-start" id="statMistakesCard" style="cursor: pointer;" title="Click to review mistakes">
+            <div class="sp-stat-icon sp-stat-icon--danger"><i class="bi bi-flag-fill"></i></div>
+            <div>
+              <div class="sp-stat-label">Mistakes</div>
+              <div class="sp-stat-value" id="statMistakes">0</div>
+              <div class="small text-muted">Click to review</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Center Practice Stage -->
+      <section class="sp-stage" aria-label="Spelling Practice Stage">
+        <div class="sp-progress-bar-wrap">
+          <div class="sp-progress-bar-fill" id="sessionProgressBar"></div>
+        </div>
+
+        <div class="sp-stage-body">
+
+          <!-- VIEW 1: Ready / Start View -->
+          <div id="idleView" class="text-center py-3 py-md-4">
+            <div class="sp-hero-icon">
+              <i class="bi bi-volume-up-fill fs-1 text-primary"></i>
+            </div>
+            <h1 class="h3 fw-bold mb-2" id="idleListTitle">All Grade 5 Spelling Bee Words</h1>
+            <p class="text-muted mx-auto mb-4" style="max-width: 520px;" id="idleListDesc">
+              Listen to each word carefully, type your spelling, and get instant letter-by-letter feedback, definitions, and streak tracking.
+            </p>
+            <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+              <button type="button" class="btn sp-primary-btn btn-lg px-4" id="startSessionBtn">
+                <i class="bi bi-play-fill me-1"></i> Start Practice
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-lg px-3" id="idleScoresBtn" style="border-radius: 0.75rem;">
+                <i class="bi bi-trophy me-1"></i> View Scores
+              </button>
+            </div>
+            <div class="small text-muted mt-3" id="providerStatusLine">
+              <i class="bi bi-book me-1"></i> Definitions powered by Free Dictionary API ·
+              <a href="#" id="quickConfigureGeminiLink" class="text-decoration-none fw-semibold">Enable Gemini AI Hints</a>
+            </div>
+          </div>
+
+          <!-- VIEW 2: Active Quiz View -->
+          <div id="quizView" class="d-none">
+            <div class="d-flex align-items-center justify-content-between mb-4">
+              <span class="badge rounded-pill text-bg-light border px-3 py-2 fw-semibold" id="wordProgressPill">
+                Mastered 0 of 0
+              </span>
+              <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" id="restartSessionBtn" title="Shuffle and restart this list">
+                  <i class="bi bi-arrow-clockwise me-1"></i> Restart
+                </button>
+              </div>
+            </div>
+
+            <!-- Audio Controls & Hints -->
+            <div class="sp-audio-hub">
+              <button type="button" class="sp-listen-btn" id="listenBtn" title="Hear word again (Alt+R)">
+                <span class="sp-wave" aria-hidden="true">
+                  <span></span><span></span><span></span><span></span>
+                </span>
+                <span id="listenBtnLabel">Pronounce Word</span>
+              </button>
+
+              <div class="sp-action-pills">
+                <button type="button" class="sp-pill-btn" id="slowBtn" title="Hear word slowly (Alt+S)">
+                  <i class="bi bi-speedometer2"></i> Slow
+                </button>
+                <button type="button" class="sp-pill-btn" id="defBtn" title="Show definition (Alt+D)">
+                  <i class="bi bi-book-half"></i> Definition
+                </button>
+                <button type="button" class="sp-pill-btn" id="hintBtn" title="Show sentence, origin & AI tip (Alt+H)">
+                  <i class="bi bi-stars"></i> <span id="hintBtnLabel">Sentence &amp; Hint</span>
+                </button>
+                <button type="button" class="sp-pill-btn" id="skipBtn" title="Move this word to the back of the queue">
+                  <i class="bi bi-skip-forward"></i> Skip
+                </button>
+              </div>
+            </div>
+
+            <!-- Spelling Input Form -->
+            <form id="spellingForm" class="sp-input-wrap" autocomplete="off" novalidate>
+              <label for="spellingInput" class="visually-hidden">Type your spelling</label>
+              <input
+                type="text"
+                class="form-control sp-spelling-input mb-3"
+                id="spellingInput"
+                placeholder="Type your spelling..."
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                spellcheck="false"
+                inputmode="text"
+              >
+              <div class="d-grid d-sm-flex justify-content-sm-center gap-2">
+                <button type="submit" class="btn sp-primary-btn px-4" id="verifyBtn">
+                  <i class="bi bi-check2-circle me-1"></i> Verify Spelling
+                </button>
+                <button type="button" class="btn sp-primary-btn px-4 d-none" id="nextWordBtn">
+                  Next Word <i class="bi bi-arrow-right ms-1"></i>
+                </button>
+              </div>
+            </form>
+
+            <!-- Instant Verification Feedback -->
+            <div id="feedbackBanner" class="sp-feedback d-none" role="status" aria-live="polite"></div>
+
+            <!-- Inline Definition / Gemini AI Hint Card -->
+            <div id="hintCard" class="sp-hint-card d-none">
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <span class="fw-bold small text-uppercase text-muted" style="letter-spacing: 0.04em;">Word Clue</span>
+                  <span class="sp-provider-badge sp-provider-badge--free" id="hintProviderBadge">Dictionary</span>
+                  <span class="small font-monospace text-muted d-none" id="hintPhonetic"></span>
+                </div>
+                <button type="button" class="btn-close btn-sm" id="closeHintBtn" aria-label="Close definition"></button>
+              </div>
+              <div id="hintLoading" class="d-none py-2 d-flex align-items-center gap-2 text-muted small">
+                <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                <span id="hintLoadingText">Looking up definition...</span>
+              </div>
+              <div id="hintContent"></div>
+            </div>
+
+            <!-- Keyboard Shortcuts Bar -->
+            <div class="text-center text-muted small mt-4 pt-3 border-top d-none d-sm-block">
+              <span class="me-3"><span class="sp-kbd">Enter</span> Verify / Next</span>
+              <span class="me-3"><span class="sp-kbd">Alt</span> + <span class="sp-kbd">R</span> Repeat</span>
+              <span class="me-3"><span class="sp-kbd">Alt</span> + <span class="sp-kbd">S</span> Slow</span>
+              <span><span class="sp-kbd">Alt</span> + <span class="sp-kbd">D</span> Definition</span>
+            </div>
+          </div>
+
+          <!-- VIEW 3: Session Complete View -->
+          <div id="finishedView" class="d-none text-center py-3 py-md-4">
+            <div class="sp-hero-icon">
+              <i class="bi bi-trophy-fill fs-1 text-warning"></i>
+            </div>
+            <h2 class="h3 fw-bold mb-2">List Complete!</h2>
+            <p class="text-muted mb-4" id="finishedSubtitle">Outstanding work completing this word list.</p>
+
+            <div class="row g-3 justify-content-center mb-4" style="max-width: 520px; margin: 0 auto;">
+              <div class="col-4">
+                <div class="p-3 rounded-3 border bg-body-tertiary">
+                  <div class="sp-stat-label">Score</div>
+                  <div class="fs-4 fw-bold" id="finishedScore">0/0</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-3 rounded-3 border bg-body-tertiary">
+                  <div class="sp-stat-label">Accuracy</div>
+                  <div class="fs-4 fw-bold text-success" id="finishedAccuracy">100%</div>
+                </div>
+              </div>
+              <div class="col-4">
+                <div class="p-3 rounded-3 border bg-body-tertiary">
+                  <div class="sp-stat-label">Best Streak</div>
+                  <div class="fs-4 fw-bold text-warning" id="finishedBestStreak">0</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="d-flex flex-wrap justify-content-center gap-2">
+              <button type="button" class="btn btn-warning fw-bold px-4 d-none" id="practiceMissedAfterBtn" style="border-radius: 0.75rem;">
+                <i class="bi bi-arrow-repeat me-1"></i> Practice Missed Words
+              </button>
+              <button type="button" class="btn sp-primary-btn px-4" id="restartAfterBtn">
+                <i class="bi bi-play-fill me-1"></i> Practice Again
+              </button>
+              <button type="button" class="btn btn-outline-secondary px-4" id="viewReportAfterBtn" style="border-radius: 0.75rem;">
+                <i class="bi bi-bar-chart-line me-1"></i> Full Report
+              </button>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="sp-footer py-3 mt-auto">
+    <div class="container d-flex flex-column flex-sm-row align-items-center justify-content-between gap-2">
+      <div><strong>Spellify</strong> · Grade 5 Spelling Bee Trainer (Scripps &amp; VCA Word Lists)</div>
+      <div>Progress is saved locally in your browser.</div>
+    </div>
+  </footer>
+
+  <!-- =====================================================================
+       MODAL: Scores, History & Mistakes Review
+       ===================================================================== -->
+  <div class="modal fade" id="scoresModal" tabindex="-1" aria-labelledby="scoresModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold" id="scoresModalTitle">Scores &amp; Mistakes</h5>
+            <div class="small text-muted">Track your spelling accuracy, session history, and missed words</div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+
+        <div class="modal-body">
+          <ul class="nav nav-pills sp-modal-tabs gap-2 mb-4" id="scoresTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+              <button class="nav-link active" id="tabScoresBtn" data-bs-toggle="pill" data-bs-target="#tabScoresPane" type="button" role="tab">
+                <i class="bi bi-graph-up-arrow me-1"></i> Scores &amp; History
+              </button>
+            </li>
+            <li class="nav-item" role="presentation">
+              <button class="nav-link" id="tabMistakesBtn" data-bs-toggle="pill" data-bs-target="#tabMistakesPane" type="button" role="tab">
+                <i class="bi bi-exclamation-circle me-1"></i> Mistakes
+                <span class="badge rounded-pill text-bg-danger ms-1" id="modalMistakesCount">0</span>
+              </button>
+            </li>
+          </ul>
+
+          <div class="tab-content">
+            <!-- TAB 1: Scores & History -->
+            <div class="tab-pane fade show active" id="tabScoresPane" role="tabpanel">
+              <div class="row g-3 mb-4">
+                <div class="col-6 col-sm-3">
+                  <div class="p-3 rounded-3 border bg-body-tertiary text-center">
+                    <div class="sp-stat-label">Lifetime Accuracy</div>
+                    <div class="fs-4 fw-bold text-primary mt-1" id="kpiAccuracy">—</div>
+                  </div>
+                </div>
+                <div class="col-6 col-sm-3">
+                  <div class="p-3 rounded-3 border bg-body-tertiary text-center">
+                    <div class="sp-stat-label">Words Correct</div>
+                    <div class="fs-4 fw-bold text-success mt-1" id="kpiCorrect">0</div>
+                  </div>
+                </div>
+                <div class="col-6 col-sm-3">
+                  <div class="p-3 rounded-3 border bg-body-tertiary text-center">
+                    <div class="sp-stat-label">Words Mastered</div>
+                    <div class="fs-4 fw-bold mt-1" id="kpiMastered">0</div>
+                  </div>
+                </div>
+                <div class="col-6 col-sm-3">
+                  <div class="p-3 rounded-3 border bg-body-tertiary text-center">
+                    <div class="sp-stat-label">All-Time Streak</div>
+                    <div class="fs-4 fw-bold text-warning mt-1" id="kpiBestStreak">0</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Mastery Progress per List -->
+              <h6 class="fw-bold mb-3">Word List Mastery</h6>
+              <div class="p-3 rounded-3 border mb-4">
+                <div class="mb-3">
+                  <div class="d-flex justify-content-between small fw-semibold mb-1">
+                    <span>Scripps 5th Grade (Two Bee)</span>
+                    <span id="masteryScrippsText">0 / 50 (0%)</span>
+                  </div>
+                  <div class="progress" style="height: 8px;">
+                    <div class="progress-bar bg-primary" id="masteryScrippsBar" style="width: 0%;"></div>
+                  </div>
+                </div>
+                <div>
+                  <div class="d-flex justify-content-between small fw-semibold mb-1">
+                    <span>VCA Grade 5 Spelling Bee</span>
+                    <span id="masteryVcaText">0 / 540 (0%)</span>
+                  </div>
+                  <div class="progress" style="height: 8px;">
+                    <div class="progress-bar bg-success" id="masteryVcaBar" style="width: 0%;"></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Recent Sessions -->
+              <div class="d-flex align-items-center justify-content-between mb-2">
+                <h6 class="fw-bold mb-0">Recent Sessions</h6>
+                <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none d-none" id="clearHistoryBtn">
+                  Clear History
+                </button>
+              </div>
+              <div id="sessionHistoryWrap"></div>
+            </div>
+
+            <!-- TAB 2: Mistakes -->
+            <div class="tab-pane fade" id="tabMistakesPane" role="tabpanel">
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <div class="input-group input-group-sm" style="max-width: 240px;">
+                  <span class="input-group-text"><i class="bi bi-search"></i></span>
+                  <input type="search" class="form-control" id="mistakeSearchInput" placeholder="Filter mistakes...">
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-sm sp-primary-btn py-1 px-3" id="practiceMistakesModalBtn">
+                    <i class="bi bi-play-fill me-1"></i> Practice Missed Words
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" id="exportMistakesBtn" title="Download mistakes as CSV">
+                    <i class="bi bi-download me-1"></i> Export CSV
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" id="clearMistakesBtn" title="Clear all mistakes">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Inline definition preview inside Mistakes tab -->
+              <div id="mistakeDefPreview" class="alert alert-light border d-none mb-3 small">
+                <div class="d-flex justify-content-between align-items-start">
+                  <div id="mistakeDefPreviewBody"></div>
+                  <button type="button" class="btn-close btn-sm ms-2" id="closeMistakeDefBtn" aria-label="Close preview"></button>
+                </div>
+              </div>
+
+              <div id="mistakesListWrap"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL: Settings (Audio Voice + Optional Gemini AI Key)
+       ===================================================================== -->
+  <div class="modal fade" id="settingsModal" tabindex="-1" aria-labelledby="settingsModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="settingsModalTitle">Settings</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+
+        <div class="modal-body">
+          <!-- Speech Settings -->
+          <h6 class="fw-bold mb-3"><i class="bi bi-volume-up me-1 text-primary"></i> Pronunciation &amp; Audio</h6>
+
+          <div class="mb-3">
+            <label for="voiceSelect" class="form-label small fw-semibold">Voice</label>
+            <div class="input-group">
+              <select class="form-select" id="voiceSelect"></select>
+              <button class="btn btn-outline-secondary" type="button" id="testVoiceBtn">Test</button>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <div class="d-flex justify-content-between">
+              <label for="rateSlider" class="form-label small fw-semibold">Speech Speed</label>
+              <span class="small font-monospace text-muted" id="rateValue">0.85x</span>
+            </div>
+            <input type="range" class="form-range" id="rateSlider" min="0.55" max="1.20" step="0.05" value="0.85">
+          </div>
+
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="spokenFeedbackToggle" checked>
+            <label class="form-check-label small" for="spokenFeedbackToggle">Spoken praise &amp; feedback ("Correct!", streak greetings)</label>
+          </div>
+
+          <div class="form-check form-switch mb-4">
+            <input class="form-check-input" type="checkbox" id="soundEffectsToggle" checked>
+            <label class="form-check-label small" for="soundEffectsToggle">Play subtle sound chimes on answer</label>
+          </div>
+
+          <hr class="my-4">
+
+          <!-- Gemini API Settings -->
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <h6 class="fw-bold mb-0"><i class="bi bi-stars me-1 text-primary"></i> Gemini AI Hints (Optional)</h6>
+            <span class="badge rounded-pill text-bg-secondary" id="geminiStatusBadge">Free Dictionary Mode</span>
+          </div>
+          <p class="small text-muted mb-3">
+            Definitions work out of the box with no API key using Free Dictionary + Wiktionary.
+            Add your personal <strong>Gemini API key</strong> to unlock 5th-grade-friendly definitions, blanked example sentences, word origins, and spelling tips. Your key is stored <em>only</em> in your browser.
+          </p>
+
+          <div class="mb-3">
+            <label for="geminiKeyInput" class="form-label small fw-semibold">
+              Gemini API Key
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="ms-1 fw-normal text-decoration-none">(Get free key ↗)</a>
+            </label>
+            <div class="input-group">
+              <input type="password" class="form-control font-monospace" id="geminiKeyInput" placeholder="AIza..." autocomplete="off">
+              <button class="btn btn-outline-secondary" type="button" id="toggleGeminiKeyVisBtn" title="Show/Hide key">
+                <i class="bi bi-eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <label for="geminiModelSelect" class="form-label small fw-semibold">Gemini Model</label>
+            <select class="form-select" id="geminiModelSelect">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Fastest)</option>
+              <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+            </select>
+          </div>
+
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <button type="button" class="btn btn-sm sp-primary-btn py-1 px-3" id="testGeminiBtn">
+              <i class="bi bi-plug me-1"></i> Test &amp; Save Key
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="clearGeminiKeyBtn">
+              Remove Key
+            </button>
+          </div>
+          <div id="geminiTestStatus" class="small mt-2 d-none"></div>
+
+          <hr class="my-4">
+
+          <!-- Data Management -->
+          <h6 class="fw-bold mb-2"><i class="bi bi-database me-1 text-secondary"></i> Local Data</h6>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="clearCacheBtn">
+              Clear Cached Definitions
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger" id="resetAllDataBtn">
+              Reset All Scores &amp; Progress
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="sp-toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- Bootstrap 5.3 Bundle JS -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
+
+  <!-- Spellify App Modules (Standard scripts — work via file://, static hosts, and Bootstrap Studio) -->
+  <script src="assets/js/words.js"></script>
+  <script src="assets/js/speech.js"></script>
+  <script src="assets/js/dictionary.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
