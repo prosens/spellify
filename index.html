@@ -20,6 +20,8 @@
   <link rel="stylesheet" href="assets/css/styles.css">
 </head>
 <body>
+  <!-- Fullscreen Celebration Confetti & Fireworks Canvas -->
+  <canvas id="confettiCanvas" class="sp-confetti-canvas" aria-hidden="true"></canvas>
 
   <!-- Top Navigation -->
   <nav class="sp-navbar py-2">
@@ -32,7 +34,7 @@
           </svg>
         </span>
         <span>Spellify</span>
-        <span class="sp-grade-pill d-none d-sm-inline-block">Grade 5 Bee</span>
+        <span class="sp-grade-pill d-none d-sm-inline-block">Spelling Bee</span>
       </a>
 
       <div class="d-flex align-items-center gap-2">
@@ -59,29 +61,29 @@
   <main class="py-4 py-md-5">
     <div class="container" style="max-width: 880px;">
 
-      <!-- Word List Switcher -->
+      <!-- Primary Word Set Switcher (School Set vs Global Set vs Missed Words) -->
       <div class="text-center mb-4">
-        <div class="sp-list-switcher" role="tablist" aria-label="Choose a spelling word list">
-          <button type="button" class="sp-list-tab active" data-list-id="all" role="tab" aria-selected="true">
-            <i class="bi bi-collection-fill"></i>
-            <span>All Grade 5</span>
-            <span class="sp-tab-count" id="countAll">0</span>
+        <div class="sp-list-switcher" role="tablist" aria-label="Choose a word set">
+          <button type="button" class="sp-list-tab active" data-group="school" role="tab" aria-selected="true">
+            <i class="bi bi-mortarboard-fill"></i>
+            <span>School Set</span>
+            <span class="sp-tab-count" id="countSchool">0</span>
           </button>
-          <button type="button" class="sp-list-tab" data-list-id="scripps" role="tab" aria-selected="false">
-            <i class="bi bi-award-fill"></i>
-            <span>Scripps Two Bee</span>
-            <span class="sp-tab-count" id="countScripps">0</span>
+          <button type="button" class="sp-list-tab" data-group="global" role="tab" aria-selected="false">
+            <i class="bi bi-globe-americas"></i>
+            <span>Global Set</span>
+            <span class="sp-tab-count" id="countGlobal">0</span>
           </button>
-          <button type="button" class="sp-list-tab" data-list-id="vca" role="tab" aria-selected="false">
-            <i class="bi bi-journal-bookmark-fill"></i>
-            <span>VCA Grade 5</span>
-            <span class="sp-tab-count" id="countVca">0</span>
-          </button>
-          <button type="button" class="sp-list-tab" data-list-id="mistakes" id="mistakesListTab" role="tab" aria-selected="false" disabled>
+          <button type="button" class="sp-list-tab" data-group="mistakes" id="mistakesListTab" role="tab" aria-selected="false" disabled>
             <i class="bi bi-exclamation-triangle-fill"></i>
             <span>Missed Words</span>
             <span class="sp-tab-count" id="countMistakesTab">0</span>
           </button>
+        </div>
+
+        <!-- Sub-level Filter Strip -->
+        <div class="d-block">
+          <div class="sp-sublist-bar" id="subListBar" aria-label="Filter word difficulty or list"></div>
         </div>
       </div>
 
@@ -162,10 +164,13 @@
 
           <!-- VIEW 2: Active Quiz View -->
           <div id="quizView" class="d-none">
-            <div class="d-flex align-items-center justify-content-between mb-4">
-              <span class="badge rounded-pill text-bg-light border px-3 py-2 fw-semibold" id="wordProgressPill">
-                Mastered 0 of 0
-              </span>
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-4">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="badge rounded-pill text-bg-light border px-3 py-2 fw-semibold" id="wordProgressPill">
+                  Mastered 0 of 0
+                </span>
+                <span class="sp-streak-pill d-none" id="liveStreakPill"></span>
+              </div>
               <div class="d-flex align-items-center gap-2">
                 <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" id="restartSessionBtn" title="Shuffle and restart this list">
                   <i class="bi bi-arrow-clockwise me-1"></i> Restart
@@ -197,6 +202,9 @@
                 </button>
               </div>
             </div>
+
+            <!-- Animated Celebration Gesture Banner -->
+            <div id="gestureStage" class="d-none" aria-live="polite"></div>
 
             <!-- Spelling Input Form -->
             <form id="spellingForm" class="sp-input-wrap" autocomplete="off" novalidate>
@@ -302,7 +310,7 @@
   <!-- Footer -->
   <footer class="sp-footer py-3 mt-auto">
     <div class="container d-flex flex-column flex-sm-row align-items-center justify-content-between gap-2">
-      <div><strong>Spellify</strong> · Grade 5 Spelling Bee Trainer (Scripps &amp; VCA Word Lists)</div>
+      <div><strong>Spellify</strong> · Spelling Bee Trainer (2026–2027 School Set &amp; Global Set)</div>
       <div>Progress is saved locally in your browser.</div>
     </div>
   </footer>
@@ -367,24 +375,42 @@
               </div>
 
               <!-- Mastery Progress per List -->
-              <h6 class="fw-bold mb-3">Word List Mastery</h6>
+              <h6 class="fw-bold mb-3">Word Set Mastery</h6>
               <div class="p-3 rounded-3 border mb-4">
                 <div class="mb-3">
                   <div class="d-flex justify-content-between small fw-semibold mb-1">
-                    <span>Scripps 5th Grade (Two Bee)</span>
-                    <span id="masteryScrippsText">0 / 50 (0%)</span>
+                    <span><i class="bi bi-mortarboard-fill text-primary me-1"></i> School Set — One Bee</span>
+                    <span id="masterySchoolOneText">0 / 150 (0%)</span>
                   </div>
                   <div class="progress" style="height: 8px;">
-                    <div class="progress-bar bg-primary" id="masteryScrippsBar" style="width: 0%;"></div>
+                    <div class="progress-bar bg-primary" id="masterySchoolOneBar" style="width: 0%;"></div>
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <div class="d-flex justify-content-between small fw-semibold mb-1">
+                    <span><i class="bi bi-mortarboard-fill text-info me-1"></i> School Set — Two Bee</span>
+                    <span id="masterySchoolTwoText">0 / 150 (0%)</span>
+                  </div>
+                  <div class="progress" style="height: 8px;">
+                    <div class="progress-bar bg-info" id="masterySchoolTwoBar" style="width: 0%;"></div>
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <div class="d-flex justify-content-between small fw-semibold mb-1">
+                    <span><i class="bi bi-mortarboard-fill text-warning me-1"></i> School Set — Three Bee</span>
+                    <span id="masterySchoolThreeText">0 / 150 (0%)</span>
+                  </div>
+                  <div class="progress" style="height: 8px;">
+                    <div class="progress-bar bg-warning" id="masterySchoolThreeBar" style="width: 0%;"></div>
                   </div>
                 </div>
                 <div>
                   <div class="d-flex justify-content-between small fw-semibold mb-1">
-                    <span>VCA Grade 5 Spelling Bee</span>
-                    <span id="masteryVcaText">0 / 540 (0%)</span>
+                    <span><i class="bi bi-globe-americas text-success me-1"></i> Global Set (All Grade 5 Lists)</span>
+                    <span id="masteryGlobalText">0 / 588 (0%)</span>
                   </div>
                   <div class="progress" style="height: 8px;">
-                    <div class="progress-bar bg-success" id="masteryVcaBar" style="width: 0%;"></div>
+                    <div class="progress-bar bg-success" id="masteryGlobalBar" style="width: 0%;"></div>
                   </div>
                 </div>
               </div>
@@ -475,9 +501,14 @@
             <label class="form-check-label small" for="spokenFeedbackToggle">Spoken praise &amp; feedback ("Correct!", streak greetings)</label>
           </div>
 
-          <div class="form-check form-switch mb-4">
+          <div class="form-check form-switch mb-2">
             <input class="form-check-input" type="checkbox" id="soundEffectsToggle" checked>
-            <label class="form-check-label small" for="soundEffectsToggle">Play subtle sound chimes on answer</label>
+            <label class="form-check-label small" for="soundEffectsToggle">Play celebration chimes &amp; sound effects</label>
+          </div>
+
+          <div class="form-check form-switch mb-4">
+            <input class="form-check-input" type="checkbox" id="celebrationsToggle" checked>
+            <label class="form-check-label small" for="celebrationsToggle">Show confetti, fireworks &amp; celebration gestures</label>
           </div>
 
           <hr class="my-4">
@@ -555,6 +586,7 @@
   <script src="assets/js/words.js"></script>
   <script src="assets/js/speech.js"></script>
   <script src="assets/js/dictionary.js"></script>
+  <script src="assets/js/celebrations.js"></script>
   <script src="assets/js/app.js"></script>
 </body>
 </html>

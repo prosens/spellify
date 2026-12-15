@@ -168,21 +168,31 @@
         if (ctx.state === 'suspended') ctx.resume();
 
         const now = ctx.currentTime;
-        if (type === 'correct' || type === 'streak') {
-          const notes = type === 'streak' ? [523.25, 659.25, 783.99, 1046.5] : [523.25, 659.25];
+        const playNotes = (notes, step, wave, vol) => {
           notes.forEach((freq, idx) => {
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-            gain.gain.setValueAtTime(0.001, now + idx * 0.08);
-            gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.08 + 0.02);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.22);
+            osc.type = wave || 'sine';
+            const t0 = now + idx * step;
+            osc.frequency.setValueAtTime(freq, t0);
+            gain.gain.setValueAtTime(0.001, t0);
+            gain.gain.exponentialRampToValueAtTime(vol || 0.11, t0 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
             osc.connect(gain);
             gain.connect(ctx.destination);
-            osc.start(now + idx * 0.08);
-            osc.stop(now + idx * 0.08 + 0.24);
+            osc.start(t0);
+            osc.stop(t0 + 0.26);
           });
+        };
+
+        if (type === 'correct') {
+          playNotes([523.25, 659.25], 0.075, 'sine', 0.11);
+        } else if (type === 'combo') {
+          playNotes([523.25, 659.25, 783.99], 0.07, 'triangle', 0.12);
+        } else if (type === 'milestone' || type === 'streak') {
+          playNotes([523.25, 659.25, 783.99, 1046.5], 0.075, 'triangle', 0.13);
+        } else if (type === 'finish') {
+          playNotes([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.09, 'triangle', 0.13);
         } else if (type === 'wrong') {
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
@@ -190,7 +200,7 @@
           osc.frequency.setValueAtTime(240, now);
           osc.frequency.exponentialRampToValueAtTime(175, now + 0.22);
           gain.gain.setValueAtTime(0.001, now);
-          gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.11, now + 0.02);
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
           osc.connect(gain);
           gain.connect(ctx.destination);

@@ -1,7 +1,8 @@
 /**
  * Spellify Application Controller
- * Manages quiz state, Fisher-Yates shuffling, LCS letter-by-letter diffing,
- * persistent scores/mistakes analytics, theme switching, and settings.
+ * Manages School Set & Global Set word lists, Fisher-Yates shuffling,
+ * alternate-spelling/accent-aware verification, LCS letter-by-letter diffing,
+ * kid-friendly celebration gestures & confetti, and persistent scores/mistakes analytics.
  */
 (function (global) {
   'use strict';
@@ -9,21 +10,13 @@
   const STORAGE_SETTINGS_KEY = 'spellify_settings_v2';
   const STORAGE_DATA_KEY = 'spellify_data_v2';
 
-  const STREAK_GREETINGS = [
-    'Great going!',
-    'Amazing!',
-    'Excellent!',
-    'You are on a roll!',
-    'Unstoppable!',
-    'Spelling champion!'
-  ];
-
   const DEFAULT_SETTINGS = {
     theme: 'light',
     voiceURI: '',
     rate: 0.85,
     spokenFeedback: true,
     soundEffects: true,
+    celebrationsEnabled: true,
     geminiApiKey: '',
     geminiModel: 'gemini-2.5-flash'
   };
@@ -35,8 +28,22 @@
       bestStreak: 0,
       masteredWords: []
     },
-    mistakes: {},      // { [word]: { word, count, attempts: [], lastMissed } }
+    mistakes: {},      // { [lowercaseKey]: { word, count, attempts: [], lastMissed } }
     sessionHistory: [] // [{ date, listName, correct, attempted, accuracy, mistakesCount, bestStreak }]
+  };
+
+  const SUBLIST_OPTIONS = {
+    school: [
+      { id: 'school', label: 'All School' },
+      { id: 'school_one', label: '🐝 One Bee' },
+      { id: 'school_two', label: '🐝🐝 Two Bee' },
+      { id: 'school_three', label: '🐝🐝🐝 Three Bee' }
+    ],
+    global: [
+      { id: 'global', label: 'All Global' },
+      { id: 'global_scripps', label: 'Scripps 5th Grade' },
+      { id: 'global_vca', label: 'VCA Grade 5' }
+    ]
   };
 
   // =========================================================================
@@ -73,9 +80,12 @@
     }
   }
 
+  function wordKey(word) {
+    return (word || '').trim().toLowerCase();
+  }
+
   /**
    * Longest Common Subsequence (LCS) character alignment for clear spelling diffs.
-   * Highlights matching characters in green and mismatched/extra/missing letters cleanly.
    */
   function buildSpellingDiff(typedRaw, expectedRaw) {
     const typed = typedRaw.trim().toLowerCase();
@@ -101,24 +111,27 @@
 
     while (i < m && j < n) {
       if (typed[i] === expected[j]) {
-        typedHtml.push('<span class="sp-char sp-char--ok">' + escapeHtml(typed[i]) + '</span>');
-        expectedHtml.push('<span class="sp-char sp-char--ok">' + escapeHtml(expected[j]) + '</span>');
+        const ch = expectedRaw.trim()[j] || typed[i];
+        typedHtml.push('<span class="sp-char sp-char--ok">' + escapeHtml(typed[i] === ' ' ? '␣' : typed[i]) + '</span>');
+        expectedHtml.push('<span class="sp-char sp-char--ok">' + escapeHtml(ch === ' ' ? '␣' : ch) + '</span>');
         i++;
         j++;
       } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-        typedHtml.push('<span class="sp-char sp-char--err">' + escapeHtml(typed[i]) + '</span>');
+        typedHtml.push('<span class="sp-char sp-char--err">' + escapeHtml(typed[i] === ' ' ? '␣' : typed[i]) + '</span>');
         i++;
       } else {
-        expectedHtml.push('<span class="sp-char sp-char--expected">' + escapeHtml(expected[j]) + '</span>');
+        const ch = expectedRaw.trim()[j] || expected[j];
+        expectedHtml.push('<span class="sp-char sp-char--expected">' + escapeHtml(ch === ' ' ? '␣' : ch) + '</span>');
         j++;
       }
     }
     while (i < m) {
-      typedHtml.push('<span class="sp-char sp-char--err">' + escapeHtml(typed[i]) + '</span>');
+      typedHtml.push('<span class="sp-char sp-char--err">' + escapeHtml(typed[i] === ' ' ? '␣' : typed[i]) + '</span>');
       i++;
     }
     while (j < n) {
-      expectedHtml.push('<span class="sp-char sp-char--expected">' + escapeHtml(expected[j]) + '</span>');
+      const ch = expectedRaw.trim()[j] || expected[j];
+      expectedHtml.push('<span class="sp-char sp-char--expected">' + escapeHtml(ch === ' ' ? '␣' : ch) + '</span>');
       j++;
     }
 
@@ -151,7 +164,8 @@
   const App = {
     settings: loadJSON(STORAGE_SETTINGS_KEY, DEFAULT_SETTINGS),
     data: loadJSON(STORAGE_DATA_KEY, DEFAULT_DATA),
-    activeListId: 'all',
+    activeGroup: 'school', // 'school' | 'global' | 'mistakes'
+    activeListId: 'school',
 
     // Session state
     phase: 'idle', // 'idle' | 'active' | 'verified' | 'finished'
@@ -172,7 +186,6 @@
     settingsModal: null,
 
     init() {
-      // Ensure nested objects exist cleanly
       if (!this.data.lifetime) this.data.lifetime = JSON.parse(JSON.stringify(DEFAULT_DATA.lifetime));
       if (!Array.isArray(this.data.lifetime.masteredWords)) this.data.lifetime.masteredWords = [];
       if (!this.data.mistakes || typeof this.data.mistakes !== 'object') this.data.mistakes = {};
@@ -180,6 +193,11 @@
 
       this.cacheDom();
       this.applyTheme(this.settings.theme);
+
+      // Initialize Celebrations Engine
+      if (global.Spellify.Celebrations) {
+        global.Spellify.Celebrations.init(this.dom.confettiCanvas, this.settings.celebrationsEnabled !== false);
+      }
 
       // Initialize Speech Manager
       global.Spellify.Speech.init({
@@ -201,12 +219,14 @@
       this.bindEvents();
       this.syncSettingsUI();
       this.updateAllCounts();
-      this.selectList('all', true);
+      this.selectList('school', true);
     },
 
     cacheDom() {
       const $ = id => document.getElementById(id);
       this.dom = {
+        confettiCanvas: $('confettiCanvas'),
+
         // Navbar
         openScoresBtn: $('openScoresBtn'),
         mistakesNavBadge: $('mistakesNavBadge'),
@@ -215,13 +235,13 @@
         themeToggleBtn: $('themeToggleBtn'),
         themeIcon: $('themeIcon'),
 
-        // List Switcher
-        listTabs: document.querySelectorAll('.sp-list-tab'),
-        countAll: $('countAll'),
-        countScripps: $('countScripps'),
-        countVca: $('countVca'),
+        // Word Set Switcher
+        groupTabs: document.querySelectorAll('.sp-list-tab[data-group]'),
+        countSchool: $('countSchool'),
+        countGlobal: $('countGlobal'),
         countMistakesTab: $('countMistakesTab'),
         mistakesListTab: $('mistakesListTab'),
+        subListBar: $('subListBar'),
 
         // Stats Strip
         statScore: $('statScore'),
@@ -244,6 +264,7 @@
 
         quizView: $('quizView'),
         wordProgressPill: $('wordProgressPill'),
+        liveStreakPill: $('liveStreakPill'),
         restartSessionBtn: $('restartSessionBtn'),
         listenBtn: $('listenBtn'),
         listenBtnLabel: $('listenBtnLabel'),
@@ -252,6 +273,7 @@
         hintBtn: $('hintBtn'),
         hintBtnLabel: $('hintBtnLabel'),
         skipBtn: $('skipBtn'),
+        gestureStage: $('gestureStage'),
         spellingForm: $('spellingForm'),
         spellingInput: $('spellingInput'),
         verifyBtn: $('verifyBtn'),
@@ -284,10 +306,14 @@
         kpiCorrect: $('kpiCorrect'),
         kpiMastered: $('kpiMastered'),
         kpiBestStreak: $('kpiBestStreak'),
-        masteryScrippsText: $('masteryScrippsText'),
-        masteryScrippsBar: $('masteryScrippsBar'),
-        masteryVcaText: $('masteryVcaText'),
-        masteryVcaBar: $('masteryVcaBar'),
+        masterySchoolOneText: $('masterySchoolOneText'),
+        masterySchoolOneBar: $('masterySchoolOneBar'),
+        masterySchoolTwoText: $('masterySchoolTwoText'),
+        masterySchoolTwoBar: $('masterySchoolTwoBar'),
+        masterySchoolThreeText: $('masterySchoolThreeText'),
+        masterySchoolThreeBar: $('masterySchoolThreeBar'),
+        masteryGlobalText: $('masteryGlobalText'),
+        masteryGlobalBar: $('masteryGlobalBar'),
         clearHistoryBtn: $('clearHistoryBtn'),
         sessionHistoryWrap: $('sessionHistoryWrap'),
         mistakeSearchInput: $('mistakeSearchInput'),
@@ -307,6 +333,7 @@
         rateValue: $('rateValue'),
         spokenFeedbackToggle: $('spokenFeedbackToggle'),
         soundEffectsToggle: $('soundEffectsToggle'),
+        celebrationsToggle: $('celebrationsToggle'),
         geminiStatusBadge: $('geminiStatusBadge'),
         geminiKeyInput: $('geminiKeyInput'),
         toggleGeminiKeyVisBtn: $('toggleGeminiKeyVisBtn'),
@@ -337,7 +364,7 @@
       this.dom.statMistakesCard.addEventListener('click', () => this.openScoresModal('mistakes'));
       this.dom.openSettingsBtn.addEventListener('click', () => this.openSettingsModal());
 
-      // Provider status link (delegated so dynamic re-renders still work)
+      // Provider status link
       this.dom.providerStatusLine.addEventListener('click', (e) => {
         if (e.target && e.target.id === 'quickConfigureGeminiLink') {
           e.preventDefault();
@@ -346,14 +373,25 @@
         }
       });
 
-      // List switcher tabs
-      this.dom.listTabs.forEach(tab => {
+      // Primary group switcher tabs (School Set / Global Set / Missed Words)
+      this.dom.groupTabs.forEach(tab => {
         tab.addEventListener('click', () => {
-          const id = tab.getAttribute('data-list-id');
-          if (id === this.activeListId && this.phase === 'active') return;
+          const group = tab.getAttribute('data-group');
+          if (group === this.activeGroup && this.phase === 'active') return;
           this.recordSessionIfNeeded();
-          this.selectList(id, false);
+          const defaultListId = group === 'school' ? 'school' : (group === 'global' ? 'global' : 'mistakes');
+          this.selectList(defaultListId, false);
         });
+      });
+
+      // Sub-list filter pills (One Bee / Two Bee / Three Bee / Scripps / VCA)
+      this.dom.subListBar.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-list-id]');
+        if (!btn) return;
+        const listId = btn.getAttribute('data-list-id');
+        if (listId === this.activeListId && this.phase === 'active') return;
+        this.recordSessionIfNeeded();
+        this.selectList(listId, false);
       });
 
       // Session start & restart
@@ -396,7 +434,6 @@
 
       // Global keyboard shortcuts during quiz
       document.addEventListener('keydown', (e) => {
-        // Ignore shortcuts when a modal is open
         if (document.querySelector('.modal.show')) return;
 
         if (this.phase === 'verified' && e.key === 'Enter' && !e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -448,7 +485,7 @@
         this.saveData();
         this.updateAllCounts();
         this.renderMistakesTable();
-        if (this.activeListId === 'mistakes') this.selectList('all', false);
+        if (this.activeListId === 'mistakes') this.selectList('school', false);
         this.showToast('Mistakes list cleared.');
       });
       this.dom.clearHistoryBtn.addEventListener('click', () => {
@@ -464,22 +501,24 @@
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         const action = btn.getAttribute('data-action');
-        const word = btn.getAttribute('data-word');
-        if (!word) return;
+        const key = btn.getAttribute('data-word-key');
+        const entry = this.data.mistakes[key];
+        const displayWord = entry ? entry.word : key;
+        if (!displayWord) return;
 
         if (action === 'speak') {
-          global.Spellify.Speech.speakWord(word, false);
+          global.Spellify.Speech.speakWord(displayWord, false);
         } else if (action === 'define') {
-          this.previewMistakeDefinition(word);
+          this.previewMistakeDefinition(displayWord);
         } else if (action === 'remove') {
-          delete this.data.mistakes[word];
+          delete this.data.mistakes[key];
           this.saveData();
           this.updateAllCounts();
           this.renderMistakesTable();
           if (this.activeListId === 'mistakes' && !this.getMistakeWords().length) {
-            this.selectList('all', false);
+            this.selectList('school', false);
           }
-          this.showToast('Marked "' + word + '" as mastered.');
+          this.showToast('Marked "' + displayWord + '" as mastered.');
         }
       });
 
@@ -506,6 +545,13 @@
       this.dom.soundEffectsToggle.addEventListener('change', () => {
         this.settings.soundEffects = this.dom.soundEffectsToggle.checked;
         global.Spellify.Speech.setSoundEffects(this.settings.soundEffects);
+        this.saveSettings();
+      });
+      this.dom.celebrationsToggle.addEventListener('change', () => {
+        this.settings.celebrationsEnabled = this.dom.celebrationsToggle.checked;
+        if (global.Spellify.Celebrations) {
+          global.Spellify.Celebrations.setEnabled(this.settings.celebrationsEnabled);
+        }
         this.saveSettings();
       });
 
@@ -546,11 +592,10 @@
         this.data = JSON.parse(JSON.stringify(DEFAULT_DATA));
         this.saveData();
         this.updateAllCounts();
-        this.selectList('all', false);
+        this.selectList('school', false);
         this.showToast('All progress and scores have been reset.');
       });
 
-      // Save in-progress session on page unload
       window.addEventListener('beforeunload', () => this.recordSessionIfNeeded());
     },
 
@@ -588,6 +633,7 @@
       this.dom.rateValue.textContent = Number(this.settings.rate).toFixed(2) + 'x';
       this.dom.spokenFeedbackToggle.checked = Boolean(this.settings.spokenFeedback);
       this.dom.soundEffectsToggle.checked = Boolean(this.settings.soundEffects);
+      this.dom.celebrationsToggle.checked = this.settings.celebrationsEnabled !== false;
       this.dom.geminiKeyInput.value = this.settings.geminiApiKey || '';
       this.dom.geminiModelSelect.value = this.settings.geminiModel || 'gemini-2.5-flash';
       this.syncProviderIndicators();
@@ -651,7 +697,7 @@
     // =========================================================================
 
     getMistakeWords() {
-      return Object.keys(this.data.mistakes);
+      return Object.values(this.data.mistakes).map(item => item.word);
     },
 
     getListMeta(listId) {
@@ -659,22 +705,22 @@
         const words = this.getMistakeWords();
         return {
           id: 'mistakes',
+          group: 'mistakes',
           name: 'Missed Words Practice',
           shortName: 'Missed Words',
           description: 'Targeted drill of words you previously missed. Spell a word correctly here to mark it mastered!',
           words: words
         };
       }
-      return global.Spellify.WordLists[listId] || global.Spellify.WordLists.all;
+      return global.Spellify.WordLists[listId] || global.Spellify.WordLists.school;
     },
 
     updateAllCounts() {
       const lists = global.Spellify.WordLists;
       const mistakeCount = this.getMistakeWords().length;
 
-      this.dom.countAll.textContent = lists.all.words.length;
-      this.dom.countScripps.textContent = lists.scripps.words.length;
-      this.dom.countVca.textContent = lists.vca.words.length;
+      this.dom.countSchool.textContent = lists.school.words.length;
+      this.dom.countGlobal.textContent = lists.global.words.length;
       this.dom.countMistakesTab.textContent = mistakeCount;
       this.dom.mistakesListTab.disabled = mistakeCount === 0;
 
@@ -684,23 +730,51 @@
       this.dom.mistakesNavBadge.classList.toggle('d-none', mistakeCount === 0);
     },
 
+    renderSubListBar(group, activeListId) {
+      const options = SUBLIST_OPTIONS[group];
+      if (!options) {
+        this.dom.subListBar.innerHTML = '';
+        this.dom.subListBar.classList.add('d-none');
+        return;
+      }
+
+      const lists = global.Spellify.WordLists;
+      let html = '';
+      options.forEach(opt => {
+        const count = lists[opt.id] ? lists[opt.id].words.length : 0;
+        const isActive = opt.id === activeListId;
+        html += '<button type="button" class="sp-sublist-pill' + (isActive ? ' active' : '') + '" data-list-id="' + opt.id + '">' +
+          '<span>' + escapeHtml(opt.label) + '</span>' +
+          '<span class="opacity-75">(' + count + ')</span>' +
+        '</button>';
+      });
+
+      this.dom.subListBar.innerHTML = html;
+      this.dom.subListBar.classList.remove('d-none');
+    },
+
     selectList(listId, silent) {
       const meta = this.getListMeta(listId);
       if (listId === 'mistakes' && !meta.words.length) {
-        listId = 'all';
+        listId = 'school';
       }
-      this.activeListId = listId;
       const activeMeta = this.getListMeta(listId);
+      this.activeListId = activeMeta.id;
+      this.activeGroup = activeMeta.group || 'school';
 
-      // Update active tab styling
-      this.dom.listTabs.forEach(tab => {
-        const isActive = tab.getAttribute('data-list-id') === listId;
+      // Update primary group tab active state
+      this.dom.groupTabs.forEach(tab => {
+        const isActive = tab.getAttribute('data-group') === this.activeGroup;
         tab.classList.toggle('active', isActive);
         tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
       });
 
+      // Render sub-list filter pills
+      this.renderSubListBar(this.activeGroup, this.activeListId);
+
       // Reset to idle view for selected list
       global.Spellify.Speech.stop();
+      if (global.Spellify.Celebrations) global.Spellify.Celebrations.clear();
       this.phase = 'idle';
       this.queue = [];
       this.currentWord = null;
@@ -776,6 +850,8 @@
       this.dom.nextWordBtn.classList.add('d-none');
       this.dom.skipBtn.disabled = this.queue.length <= 1;
 
+      this.dom.gestureStage.classList.add('d-none');
+      this.dom.gestureStage.innerHTML = '';
       this.dom.feedbackBanner.classList.add('d-none');
       this.dom.feedbackBanner.innerHTML = '';
       this.dom.hintCard.classList.add('d-none');
@@ -793,6 +869,25 @@
       this.loadNextWord();
     },
 
+    renderGestureBanner(gesture, target, extraNote) {
+      if (!this.settings.celebrationsEnabled) {
+        this.dom.gestureStage.classList.add('d-none');
+        return;
+      }
+      const tierClass = 'sp-gesture-pop--' + (gesture.tier || 'single');
+      this.dom.gestureStage.className = 'sp-gesture-pop ' + tierClass;
+      this.dom.gestureStage.innerHTML =
+        '<div class="sp-gesture-emoji" aria-hidden="true">' + gesture.emoji + '</div>' +
+        '<div class="flex-grow-1">' +
+          '<span class="sp-gesture-badge">' + escapeHtml(gesture.badge) + '</span>' +
+          '<div class="sp-gesture-title">' + escapeHtml(gesture.title) + '</div>' +
+          '<div class="sp-gesture-sub">' + escapeHtml(gesture.sub) +
+            ' · <span class="font-monospace fw-bold text-body">' + escapeHtml(target) + '</span>' +
+          '</div>' +
+          (extraNote || '') +
+        '</div>';
+    },
+
     verifyCurrentWord() {
       if (this.phase !== 'active' || !this.currentWord) return;
 
@@ -803,7 +898,8 @@
       }
 
       const target = this.currentWord;
-      const isCorrect = typed.toLowerCase() === target.toLowerCase();
+      const key = wordKey(target);
+      const check = global.Spellify.checkSpelling(typed, target);
 
       this.phase = 'verified';
       this.sessionAttempted++;
@@ -814,83 +910,97 @@
       this.dom.skipBtn.disabled = true;
       this.dom.nextWordBtn.classList.remove('d-none');
 
-      if (isCorrect) {
+      if (check.match) {
         this.sessionCorrect++;
         this.sessionStreak++;
         this.sessionBestStreak = Math.max(this.sessionBestStreak, this.sessionStreak);
         this.data.lifetime.correct++;
         this.data.lifetime.bestStreak = Math.max(this.data.lifetime.bestStreak, this.sessionStreak);
 
-        if (!this.data.lifetime.masteredWords.includes(target)) {
-          this.data.lifetime.masteredWords.push(target);
+        if (!this.data.lifetime.masteredWords.includes(key)) {
+          this.data.lifetime.masteredWords.push(key);
         }
 
         // Remove from current session queue
         this.queue.shift();
         this.masteredInSession++;
 
-        // If practicing Missed Words, remove mastered word from mistakes bank
-        let clearedMistakeNote = '';
-        if (this.activeListId === 'mistakes' && this.data.mistakes[target]) {
-          delete this.data.mistakes[target];
-          clearedMistakeNote = '<div class="small text-success mt-1"><i class="bi bi-patch-check-fill me-1"></i>Removed from your Missed Words list!</div>';
+        // Build helpful extra notes (cleared mistake, accent note, or alternate spelling note)
+        let extraNotes = '';
+        if (check.accentNote) {
+          extraNotes += '<div class="small text-primary mt-1"><i class="bi bi-info-circle me-1"></i>Tip: Official spelling with accent is <strong class="font-monospace">' + escapeHtml(target) + '</strong>.</div>';
+        }
+        if (check.alternateUsed) {
+          extraNotes += '<div class="small text-primary mt-1"><i class="bi bi-info-circle me-1"></i>Accepted official alternate spelling (<span class="font-monospace">' + escapeHtml(check.alternateUsed) + '</span> / <span class="font-monospace">' + escapeHtml(target) + '</span>).</div>';
+        }
+        if (this.activeListId === 'mistakes' && this.data.mistakes[key]) {
+          delete this.data.mistakes[key];
+          extraNotes += '<div class="small text-success fw-semibold mt-1"><i class="bi bi-patch-check-fill me-1"></i>Mastered! Removed from your Missed Words list!</div>';
         }
 
         this.dom.spellingInput.classList.add('is-correct');
 
-        // Audio & spoken celebration
-        if (this.sessionStreak >= 3) {
-          const phrase = STREAK_GREETINGS[(this.sessionStreak - 3) % STREAK_GREETINGS.length];
-          global.Spellify.Speech.playChime('streak');
-          if (this.settings.spokenFeedback) global.Spellify.Speech.speakFeedback(phrase);
-          this.dom.feedbackBanner.className = 'sp-feedback sp-feedback--correct';
-          this.dom.feedbackBanner.innerHTML =
-            '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2">' +
-              '<div><i class="bi bi-check-circle-fill text-success me-2"></i><strong>' + escapeHtml(phrase) + '</strong> Correct: <span class="font-monospace fw-bold">' + escapeHtml(target) + '</span></div>' +
-              '<span class="badge rounded-pill text-bg-warning"><i class="bi bi-fire me-1"></i>' + this.sessionStreak + ' streak</span>' +
-            '</div>' + clearedMistakeNote;
+        // Trigger Kid-Friendly Celebrations & Gestures!
+        const gesture = global.Spellify.Celebrations
+          ? global.Spellify.Celebrations.celebrateCorrect(this.sessionStreak)
+          : { tier: 'single', emoji: '👍', title: 'Awesome!', badge: 'CORRECT', sub: 'Great spelling!', spoken: 'Correct!', chime: 'correct' };
+
+        global.Spellify.Speech.playChime(gesture.chime || 'correct');
+        if (this.settings.spokenFeedback) {
+          global.Spellify.Speech.speakFeedback(gesture.spoken);
+        }
+
+        if (this.settings.celebrationsEnabled) {
+          this.renderGestureBanner(gesture, target, extraNotes);
+          this.dom.feedbackBanner.classList.add('d-none');
         } else {
-          global.Spellify.Speech.playChime('correct');
-          if (this.settings.spokenFeedback) global.Spellify.Speech.speakFeedback('Correct');
+          this.dom.gestureStage.classList.add('d-none');
           this.dom.feedbackBanner.className = 'sp-feedback sp-feedback--correct';
           this.dom.feedbackBanner.innerHTML =
-            '<div><i class="bi bi-check-circle-fill text-success me-2"></i><strong>Correct!</strong> <span class="font-monospace fw-bold">' + escapeHtml(target) + '</span></div>' +
-            clearedMistakeNote;
+            '<div><i class="bi bi-check-circle-fill text-success me-2"></i><strong>' + escapeHtml(gesture.title) + '</strong> <span class="font-monospace fw-bold">' + escapeHtml(target) + '</span></div>' +
+            extraNotes;
         }
       } else {
         // Incorrect spelling
         this.sessionStreak = 0;
-        this.sessionMistakeWords.add(target);
+        this.sessionMistakeWords.add(key);
         this.recordMistake(target, typed);
 
-        // Keep word in queue, re-insert a few slots later so it comes back for reinforcement
+        // Keep word in queue, re-insert a few slots later for reinforcement
         this.queue.shift();
         const reinsertAt = Math.min(this.queue.length, Math.max(2, Math.floor(Math.random() * 4) + 2));
         this.queue.splice(reinsertAt, 0, target);
 
         this.dom.spellingInput.classList.add('is-wrong');
+        this.dom.gestureStage.classList.add('d-none');
         global.Spellify.Speech.playChime('wrong');
-        if (this.settings.spokenFeedback) global.Spellify.Speech.speakFeedback('Not quite. Try again later.');
+        if (this.settings.spokenFeedback) {
+          global.Spellify.Speech.speakFeedback('Almost there. Let us check the spelling.');
+        }
+
+        const alts = global.Spellify.AlternateSpellings[key] || [];
+        const altNote = alts.length
+          ? '<div class="small text-muted mt-2">Also accepted: <span class="font-monospace fw-semibold">' + escapeHtml(alts.join(', ')) + '</span></div>'
+          : '';
 
         const diff = buildSpellingDiff(typed, target);
         this.dom.feedbackBanner.className = 'sp-feedback sp-feedback--wrong';
         this.dom.feedbackBanner.innerHTML =
           '<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">' +
-            '<div><i class="bi bi-x-circle-fill text-danger me-2"></i><strong>Not quite!</strong> Compare the letters below:</div>' +
+            '<div><span class="me-1">💡</span><strong>So close!</strong> Compare the letters below — you\'ve got the next one!</div>' +
             '<span class="small text-muted">Added to Mistakes &amp; re-queued</span>' +
           '</div>' +
           '<div class="sp-diff-row"><span class="sp-diff-label">You typed</span><div class="sp-diff-chars">' + diff.typedHtml + '</div></div>' +
-          '<div class="sp-diff-row"><span class="sp-diff-label">Correct</span><div class="sp-diff-chars">' + diff.expectedHtml + '</div></div>';
+          '<div class="sp-diff-row"><span class="sp-diff-label">Correct</span><div class="sp-diff-chars">' + diff.expectedHtml + '</div></div>' +
+          altNote;
       }
 
-      // Update Next button label cleanly if this was the final word
       if (this.queue.length === 0) {
         this.dom.nextWordBtn.innerHTML = '<i class="bi bi-trophy-fill me-1"></i> Finish Session';
       } else {
         this.dom.nextWordBtn.innerHTML = 'Next Word <i class="bi bi-arrow-right ms-1"></i>';
       }
 
-      // If hint card is currently open, re-render unredacted now that answer is verified
       if (!this.dom.hintCard.classList.contains('d-none') && this.currentDefData) {
         this.renderHintData(this.currentDefData, false);
       }
@@ -920,7 +1030,7 @@
         : 100;
 
       const meta = this.getListMeta(this.activeListId);
-      this.dom.finishedSubtitle.textContent = 'You mastered all ' + this.totalInSession + ' words in ' + meta.name + '.';
+      this.dom.finishedSubtitle.textContent = 'Amazing job! You mastered all ' + this.totalInSession + ' words in ' + meta.name + '!';
       this.dom.finishedScore.textContent = this.sessionCorrect + ' / ' + this.sessionAttempted;
       this.dom.finishedAccuracy.textContent = accuracy + '%';
       this.dom.finishedBestStreak.textContent = this.sessionBestStreak;
@@ -930,23 +1040,28 @@
 
       this.showStageView('finished');
       this.updateLiveStats();
-      global.Spellify.Speech.playChime('streak');
+      global.Spellify.Speech.playChime('finish');
+      if (global.Spellify.Celebrations) {
+        global.Spellify.Celebrations.celebrateFinish();
+      }
     },
 
     recordMistake(word, attempt) {
-      const existing = this.data.mistakes[word] || {
+      const key = wordKey(word);
+      const existing = this.data.mistakes[key] || {
         word: word,
         count: 0,
         attempts: [],
         lastMissed: ''
       };
+      existing.word = word;
       existing.count += 1;
       existing.lastMissed = new Date().toISOString();
       if (attempt && !existing.attempts.includes(attempt)) {
         existing.attempts.unshift(attempt);
         if (existing.attempts.length > 5) existing.attempts = existing.attempts.slice(0, 5);
       }
-      this.data.mistakes[word] = existing;
+      this.data.mistakes[key] = existing;
     },
 
     recordSessionIfNeeded() {
@@ -981,6 +1096,15 @@
       this.dom.statStreak.textContent = this.sessionStreak;
       this.dom.statBestStreak.textContent = Math.max(this.data.lifetime.bestStreak, this.sessionBestStreak);
 
+      // Update live streak pill in quiz header
+      if (this.sessionStreak >= 2 && (this.phase === 'active' || this.phase === 'verified')) {
+        const icon = this.sessionStreak >= 10 ? '👑' : (this.sessionStreak >= 5 ? '🏆' : '🔥');
+        this.dom.liveStreakPill.textContent = icon + ' ' + this.sessionStreak + ' in a Row!';
+        this.dom.liveStreakPill.className = 'sp-streak-pill' + (this.sessionStreak >= 10 ? ' sp-streak-pill--legend' : '');
+      } else {
+        this.dom.liveStreakPill.classList.add('d-none');
+      }
+
       const remaining = this.phase === 'idle' ? this.totalInSession : this.queue.length;
       this.dom.statRemaining.textContent = remaining;
 
@@ -992,7 +1116,7 @@
     },
 
     // =========================================================================
-    // Definitions & Gemini AI Hints (always bound to explicit `currentWord`!)
+    // Definitions & Gemini AI Hints
     // =========================================================================
 
     async showWordClue(mode) {
@@ -1001,8 +1125,7 @@
 
       this.dom.hintCard.classList.remove('d-none');
 
-      // If already fetched for this exact word, just re-render
-      if (this.currentDefData && this.currentDefData.word === targetWord) {
+      if (this.currentDefData && wordKey(this.currentDefData.word) === wordKey(targetWord)) {
         this.renderHintData(this.currentDefData, this.phase === 'active');
         return;
       }
@@ -1021,7 +1144,6 @@
           geminiModel: this.settings.geminiModel
         });
 
-        // Guard against user advancing to another word while fetch was in flight
         if (this.currentWord !== targetWord) return;
 
         this.currentDefData = data;
@@ -1118,19 +1240,21 @@
       this.dom.kpiMastered.textContent = life.masteredWords.length;
       this.dom.kpiBestStreak.textContent = life.bestStreak;
 
-      // Per-list mastery
-      const masteredSet = new Set(life.masteredWords);
-      const scripps = global.Spellify.WordLists.scripps.words;
-      const vca = global.Spellify.WordLists.vca.words;
-      const scrippsDone = scripps.filter(w => masteredSet.has(w)).length;
-      const vcaDone = vca.filter(w => masteredSet.has(w)).length;
-      const scrippsPct = Math.round((scrippsDone / scripps.length) * 100);
-      const vcaPct = Math.round((vcaDone / vca.length) * 100);
+      // Per-set mastery progress (case-insensitive)
+      const masteredSet = new Set(life.masteredWords.map(wordKey));
+      const lists = global.Spellify.WordLists;
 
-      this.dom.masteryScrippsText.textContent = scrippsDone + ' / ' + scripps.length + ' (' + scrippsPct + '%)';
-      this.dom.masteryScrippsBar.style.width = scrippsPct + '%';
-      this.dom.masteryVcaText.textContent = vcaDone + ' / ' + vca.length + ' (' + vcaPct + '%)';
-      this.dom.masteryVcaBar.style.width = vcaPct + '%';
+      const updateBar = (words, textEl, barEl) => {
+        const done = words.filter(w => masteredSet.has(wordKey(w))).length;
+        const pct = words.length ? Math.round((done / words.length) * 100) : 0;
+        textEl.textContent = done + ' / ' + words.length + ' (' + pct + '%)';
+        barEl.style.width = pct + '%';
+      };
+
+      updateBar(lists.school_one.words, this.dom.masterySchoolOneText, this.dom.masterySchoolOneBar);
+      updateBar(lists.school_two.words, this.dom.masterySchoolTwoText, this.dom.masterySchoolTwoBar);
+      updateBar(lists.school_three.words, this.dom.masterySchoolThreeText, this.dom.masterySchoolThreeBar);
+      updateBar(lists.global.words, this.dom.masteryGlobalText, this.dom.masteryGlobalBar);
 
       // Session history table
       const history = this.data.sessionHistory;
@@ -1166,9 +1290,10 @@
 
     renderMistakesTable() {
       const filter = (this.dom.mistakeSearchInput.value || '').trim().toLowerCase();
-      const entries = Object.values(this.data.mistakes)
+      const entries = Object.entries(this.data.mistakes)
+        .map(([k, v]) => Object.assign({ _key: k }, v))
         .sort((a, b) => (b.count - a.count) || (b.lastMissed || '').localeCompare(a.lastMissed || ''))
-        .filter(item => !filter || item.word.includes(filter));
+        .filter(item => !filter || wordKey(item.word).includes(filter));
 
       const totalMistakes = this.getMistakeWords().length;
       this.dom.practiceMistakesModalBtn.disabled = totalMistakes === 0;
@@ -1200,7 +1325,7 @@
         rows += '<tr>' +
           '<td>' +
             '<div class="d-flex align-items-center gap-2">' +
-              '<button type="button" class="btn btn-sm btn-outline-primary rounded-circle p-0" style="width:28px;height:28px;" data-action="speak" data-word="' + escapeHtml(item.word) + '" title="Pronounce">' +
+              '<button type="button" class="btn btn-sm btn-outline-primary rounded-circle p-0" style="width:28px;height:28px;" data-action="speak" data-word-key="' + escapeHtml(item._key) + '" title="Pronounce">' +
                 '<i class="bi bi-volume-up-fill"></i>' +
               '</button>' +
               '<span class="sp-mistake-word">' + escapeHtml(item.word) + '</span>' +
@@ -1209,10 +1334,10 @@
           '<td>' + (attemptsHtml || '<span class="small text-muted">—</span>') + '</td>' +
           '<td class="text-center"><span class="badge rounded-pill text-bg-danger">' + item.count + '×</span></td>' +
           '<td class="text-end text-nowrap">' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-action="define" data-word="' + escapeHtml(item.word) + '" title="View Definition">' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-action="define" data-word-key="' + escapeHtml(item._key) + '" title="View Definition">' +
               '<i class="bi bi-book"></i>' +
             '</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-success" data-action="remove" data-word="' + escapeHtml(item.word) + '" title="Mark Mastered">' +
+            '<button type="button" class="btn btn-sm btn-outline-success" data-action="remove" data-word-key="' + escapeHtml(item._key) + '" title="Mark Mastered">' +
               '<i class="bi bi-check-lg"></i>' +
             '</button>' +
           '</td>' +
@@ -1270,7 +1395,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'spellify-grade5-mistakes.csv';
+      a.download = 'spellify-mistakes.csv';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
